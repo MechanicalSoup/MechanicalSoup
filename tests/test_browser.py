@@ -116,6 +116,22 @@ def test_get_request_kwargs_many_submit_elements_have_formaction_attribute():
     assert request_kwargs["url"] == "https://example.com/submit2"
 
 
+@pytest.mark.parametrize("disabled, expected_url", [
+    ("", "https://example.com/save"),
+    ("disabled", "https://example.com/submit"),
+])
+def test_submit_input_formaction(disabled, expected_url):
+    form = BeautifulSoup(f"""
+        <form action="/submit">
+            <input type="submit" formaction="/save" {disabled}>
+        </form>
+    """, "lxml").form
+    request = mechanicalsoup.Browser.get_request_kwargs(
+        form, "https://example.com", form.input
+    )
+    assert request["url"] == expected_url
+
+
 def test__request(httpbin):
     form_html = f"""
     <form method="post" action="{httpbin.url}/post">
