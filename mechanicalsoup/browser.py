@@ -220,9 +220,13 @@ class Browser:
         method = str(form.get("method", "get"))
         action = form.get("action")
 
-        # If the form has a submit button, use its form action
-        # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/button#formaction.
-        if isinstance(submit, bs4.element.Tag) and (submit.name == "button"):
+        # The selected submit control can override the form action.
+        if isinstance(submit, bs4.element.Tag) and (
+            submit.name == "button" or
+            (submit.name == "input" and
+             submit.get("type", "").lower() == "submit" and
+             not is_disabled(submit))
+        ):
             action = submit.get("formaction", action)
 
         url = urllib.parse.urljoin(url, action)
