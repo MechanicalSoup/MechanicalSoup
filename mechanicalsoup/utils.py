@@ -16,9 +16,11 @@ class LinkNotFoundError(Exception):
     pass
 
 
-def is_multipart_file_upload(form, tag):
+def is_multipart_file_upload(form, tag, enctype=None):
+    if enctype is None:
+        enctype = form.get("enctype", "")
     return (
-        form.get("enctype", "") == "multipart/form-data" and
+        enctype.lower() == "multipart/form-data" and
         tag.get("type", "").lower() == "file"
     )
 
