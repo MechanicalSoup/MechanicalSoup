@@ -116,6 +116,84 @@ def test_get_request_kwargs_many_submit_elements_have_formaction_attribute():
     assert request_kwargs["url"] == "https://example.com/submit2"
 
 
+@pytest.mark.parametrize("form_method, submit_html, expected", [
+    ("get", '<button name="s" value="go" formmethod="post">Go</button>',
+     "post"),
+    ("post", '<input type="submit" name="s" value="go" formmethod="GET">',
+     "get"),
+    # Invalid formmethod values fall back to the form's method.
+    ("post", '<button name="s" value="go" formmethod="dialog">Go</button>',
+     "post"),
+    ("get", '<button name="s" value="go" formmethod="bogus">Go</button>',
+     "get"),
+    # A disabled submitter cannot be clicked, so its overrides are ignored.
+    ("get", '<button name="s" value="go" formmethod="post" disabled>'
+     'Go</button>', "get"),
+])
+def test_get_request_kwargs_submitter_formmethod(form_method, submit_html,
+                                                 expected):
+    form_html = f"""
+        <form method="{form_method}" action="https://example.com/submit">
+            <input name="q" value="1">
+            {submit_html}
+        </form>
+    """
+    form = BeautifulSoup(form_html, "lxml").form
+    submit = form.find(attrs={"name": "s"})
+    request_kwargs = mechanicalsoup.Browser.get_request_kwargs(
+        form, "https://example.com", submit)
+    assert request_kwargs["method"] == expected
+    key = "params" if expected == "get" else "data"
+    assert ("q", "1") in request_kwargs[key]
+
+
+@pytest.mark.parametrize("form_enctype, formenctype, expect_files", [
+    ("", "multipart/form-data", True),
+    ("multipart/form-data", "application/x-www-form-urlencoded", False),
+    # Invalid formenctype values fall back to the form's enctype.
+    ("multipart/form-data", "bogus", True),
+    ("", "bogus", False),
+])
+def test_get_request_kwargs_submitter_formenctype(form_enctype, formenctype,
+                                                  expect_files):
+    form_html = f"""
+        <form method="post" enctype="{form_enctype}"
+              action="https://example.com/submit">
+            <input type="file" name="f" value="x.txt">
+            <button name="s" value="go" formenctype="{formenctype}">
+                Go</button>
+        </form>
+    """
+    form = BeautifulSoup(form_html, "lxml").form
+    request_kwargs = mechanicalsoup.Browser.get_request_kwargs(
+        form, "https://example.com", form.button)
+    if expect_files:
+        assert request_kwargs["files"] == {"f": ("x.txt", "")}
+        assert ("f", "x.txt") not in request_kwargs["data"]
+    else:
+        assert not request_kwargs["files"]
+        assert ("f", "x.txt") in request_kwargs["data"]
+
+
+@pytest.mark.parametrize("form_attrs, submit_attrs", [
+    ('enctype="text/plain"', ''),
+    ('', 'formenctype="text/plain"'),
+])
+def test_get_request_kwargs_text_plain_enctype(form_attrs, submit_attrs):
+    form_html = f"""
+        <form method="post" {form_attrs}
+              action="https://example.com/submit">
+            <input name="q" value="a b">
+            <button name="s" value="go" {submit_attrs}>Go</button>
+        </form>
+    """
+    form = BeautifulSoup(form_html, "lxml").form
+    request_kwargs = mechanicalsoup.Browser.get_request_kwargs(
+        form, "https://example.com", form.button)
+    assert request_kwargs["data"] == "q=a b\r\ns=go\r\n"
+    assert request_kwargs["headers"]["Content-Type"] == "text/plain"
+
+
 def test__request(httpbin):
     form_html = f"""
     <form method="post" action="{httpbin.url}/post">

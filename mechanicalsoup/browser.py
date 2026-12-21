@@ -218,12 +218,27 @@ class Browser:
     def get_request_kwargs(cls, form, url=None, submit=None, **kwargs):
         """Extract input data from the form."""
         method = str(form.get("method", "get"))
+        enctype = str(form.get("enctype", "")).lower()
         action = form.get("action")
 
-        # If the form has a submit button, use its form action
-        # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/button#formaction.
-        if isinstance(submit, bs4.element.Tag) and (submit.name == "button"):
-            action = submit.get("formaction", action)
+        # A submit button can override the form's action, method and
+        # enctype with its formaction, formmethod and formenctype
+        # attributes. Invalid override values fall back to the form's
+        # own attributes, matching browser behavior.
+        # https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm
+        if (isinstance(submit, bs4.element.Tag)
+                and submit.name in ("button", "input")
+                and not is_disabled(submit)):
+            if submit.name == "button":
+                action = submit.get("formaction", action)
+            formmethod = str(submit.get("formmethod", "")).lower()
+            if formmethod in ("get", "post"):
+                method = formmethod
+            formenctype = str(submit.get("formenctype", "")).lower()
+            if formenctype in ("application/x-www-form-urlencoded",
+                               "multipart/form-data",
+                               "text/plain"):
+                enctype = formenctype
 
         url = urllib.parse.urljoin(url, action)
         if url is None:  # This happens when both `action` and `url` are None.
@@ -240,7 +255,7 @@ class Browser:
         # Requests also retains order when encoding form data in 2-tuple lists.
         data = [(k, v) for k, v in data.items()]
 
-        multipart = form.get("enctype", "") == "multipart/form-data"
+        multipart = enctype == "multipart/form-data"
 
         # Process form tags in the order that they appear on the page,
         # skipping those tags that do not have a name-attribute.
@@ -275,7 +290,7 @@ class Browser:
 
                 # If the enctype is not multipart, the filename is put in
                 # the form as a text input and the file is not sent.
-                if is_multipart_file_upload(form, tag):
+                if is_multipart_file_upload(form, tag, enctype):
                     if isinstance(value, io.IOBase):
                         content = value
                         filename = os.path.basename(getattr(value, "name", ""))
@@ -321,6 +336,14 @@ class Browser:
 
         if method.lower() == "get":
             kwargs["params"] = data
+        elif enctype == "text/plain":
+            # Browsers send text/plain form data as unencoded
+            # "name=value" lines separated by CRLF.
+            kwargs["data"] = "".join(
+                f"{name}={value}\r\n" for name, value in data)
+            headers = dict(kwargs.get("headers") or {})
+            headers.setdefault("Content-Type", "text/plain")
+            kwargs["headers"] = headers
         else:
             kwargs["data"] = data
 
