@@ -141,18 +141,21 @@ class Form:
 
             # Check or uncheck one or more boxes
             for choice in value:
+                # Allow specifying True or False to check/uncheck
+                # all boxes in the family
+                if choice is True:
+                    for checkbox in checkboxes:
+                        checkbox["checked"] = ""
+                    continue
+                if choice is False:
+                    for checkbox in checkboxes:
+                        if "checked" in checkbox.attrs:
+                            del checkbox.attrs["checked"]
+                    continue
                 choice_str = str(choice)  # Allow for example literal numbers
                 for checkbox in checkboxes:
                     if checkbox.attrs.get("value", "on") == choice_str:
                         checkbox["checked"] = ""
-                        break
-                    # Allow specifying True or False to check/uncheck
-                    elif choice is True:
-                        checkbox["checked"] = ""
-                        break
-                    elif choice is False:
-                        if "checked" in checkbox.attrs:
-                            del checkbox.attrs["checked"]
                         break
                 else:
                     raise LinkNotFoundError(
