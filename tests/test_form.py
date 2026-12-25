@@ -371,6 +371,37 @@ def test_form_check_uncheck():
     assert "checked" not in form.form.find("input", {"name": "foo"}).attrs
 
 
+page_with_multiple_checkboxes = '''
+<html>
+  <form method="post">
+    <input type=checkbox name="topping" value="bacon">
+    <input type=checkbox name="topping" value="cheese" checked>
+    <input type=checkbox name="topping" value="onion">
+  </form>
+</html>
+'''
+
+
+def test_form_check_uncheck_all():
+    browser = mechanicalsoup.StatefulBrowser()
+    browser.open_fake_page(page_with_multiple_checkboxes,
+                           url="http://example.com/invalid/")
+    form = browser.select_form('form')
+
+    def checked_values():
+        return [box["value"] for box in
+                form.form.find_all("input", {"name": "topping"})
+                if "checked" in box.attrs]
+
+    # True checks every box in the family, not just the first
+    form.set_checkbox({"topping": True})
+    assert checked_values() == ["bacon", "cheese", "onion"]
+
+    # False unchecks every box, even without uncheck_all
+    form.set_checkbox({"topping": False}, uncheck_other_boxes=False)
+    assert checked_values() == []
+
+
 page_with_various_fields = '''
 <html>
   <form method="post">
