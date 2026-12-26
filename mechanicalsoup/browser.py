@@ -63,7 +63,9 @@ class Browser:
         self.raise_on_404 = raise_on_404
         self.session = session or requests.Session()
 
-        self._finalize = weakref.finalize(self.session, self.close)
+        self._finalize = weakref.finalize(
+            self, self._close_session, self.session
+        )
 
         self.set_user_agent(user_agent)
 
@@ -399,15 +401,17 @@ class Browser:
             file.write(soup.encode())
         webbrowser.open('file://' + file.name)
 
+    @staticmethod
+    def _close_session(session: requests.Session) -> None:
+        session.cookies.clear()
+        session.close()
+
     def close(self):
         """Close the current session, if still open."""
         if self.session is not None:
-            self.session.cookies.clear()
-            self.session.close()
+            self._finalize.detach()
+            self._close_session(self.session)
             self.session = None
-
-    def __del__(self):
-        self._finalize()
 
     def __enter__(self):
         return self

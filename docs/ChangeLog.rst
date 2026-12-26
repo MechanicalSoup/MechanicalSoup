@@ -16,6 +16,11 @@ Version 1.5 (in development)
 * ``StatefulBrowser.links`` now raises an explanatory ``AttributeError`` when
   no page is loaded, instead of failing inside BeautifulSoup.
 
+* Fixed a memory and session leak in ``Browser`` where the
+  ``weakref.finalize`` callback held a bound reference to ``self.close``,
+  preventing unclosed ``Browser`` and ``StatefulBrowser`` instances from being
+  garbage-collected until interpreter shutdown.
+
 Version 1.4
 ===========
 

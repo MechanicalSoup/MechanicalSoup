@@ -1,10 +1,13 @@
 from contextlib import nullcontext
+import gc
 import os
 import sys
 import tempfile
 from unittest import mock
+import weakref
 
 import pytest
+import requests
 import setpath  # noqa:F401, must come before 'import mechanicalsoup'
 from bs4 import BeautifulSoup
 from requests.cookies import RequestsCookieJar
@@ -465,6 +468,82 @@ def test_looks_like_html_does_not_decode_whole_body():
         mechanicalsoup.Browser.add_soup(response, {'features': 'lxml'})
 
     assert response.soup is None
+
+
+def test_browser_garbage_collected_without_close():
+    """Unclosed Browser instances must be collectable and close their
+    session."""
+    closed = []
+    cookies_after_close = []
+
+    class TrackedSession(requests.Session):
+        def close(self):
+            closed.append(True)
+            cookies_after_close.append(len(self.cookies))
+            super().close()
+
+    session = TrackedSession()
+    session.cookies.set("k", "v")
+    browser = mechanicalsoup.Browser(session=session)
+    browser_ref = weakref.ref(browser)
+    session_ref = weakref.ref(session)
+    del browser, session
+
+    gc.collect()
+    gc.collect()
+
+    assert browser_ref() is None
+    assert session_ref() is None
+    assert closed == [True]
+    assert cookies_after_close == [0]
+
+
+def test_stateful_browser_garbage_collected_without_close():
+    """Unclosed StatefulBrowser instances and their parsed pages must be
+    collectable."""
+    browser = mechanicalsoup.StatefulBrowser()
+    browser.open_fake_page("<html><body><form></form></body></html>")
+    browser.select_form()
+    browser_ref = weakref.ref(browser)
+    session_ref = weakref.ref(browser.session)
+    page_ref = weakref.ref(browser.page)
+    del browser
+
+    gc.collect()
+    gc.collect()
+
+    assert browser_ref() is None
+    assert session_ref() is None
+    assert page_ref() is None
+
+
+def test_browser_close_detaches_finalizer():
+    """Closing a Browser must detach its finalizer so the Browser can be
+    collected even if the caller still holds the session."""
+    closed = []
+
+    class TrackedSession(requests.Session):
+        def close(self):
+            closed.append(True)
+            super().close()
+
+    session = TrackedSession()
+    session.cookies.set("k", "v")
+    browser = mechanicalsoup.Browser(session=session)
+    browser_ref = weakref.ref(browser)
+
+    browser.close()
+    browser.close()  # idempotent
+    assert browser.session is None
+    assert len(session.cookies) == 0
+    assert closed == [True]
+
+    del browser
+    gc.collect()
+    gc.collect()
+
+    assert browser_ref() is None
+    assert closed == [True]
 
 
 if __name__ == '__main__':
